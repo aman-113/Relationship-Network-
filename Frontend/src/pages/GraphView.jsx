@@ -1,15 +1,15 @@
-import { useState, useEffect, useCallback } from 'react';
-import { graphAPI } from '../services/api';
-import toast from 'react-hot-toast';
-import ForceGraph2D from 'react-force-graph-2d';
+import { useState, useEffect, useCallback, useRef } from "react";
+import { graphAPI } from "../services/api";
+import toast from "react-hot-toast";
+import ForceGraph2D from "react-force-graph-2d";
 
 const GraphView = () => {
   const [graphData, setGraphData] = useState({ nodes: [], links: [] });
   const [loading, setLoading] = useState(true);
   const [dimensions, setDimensions] = useState({ width: 800, height: 600 });
+  const fgRef = useRef();
 
   useEffect(() => {
-    // Set graph dimensions based on window size
     const updateDimensions = () => {
       setDimensions({
         width: Math.min(window.innerWidth - 100, 1200),
@@ -18,8 +18,8 @@ const GraphView = () => {
     };
 
     updateDimensions();
-    window.addEventListener('resize', updateDimensions);
-    return () => window.removeEventListener('resize', updateDimensions);
+    window.addEventListener("resize", updateDimensions);
+    return () => window.removeEventListener("resize", updateDimensions);
   }, []);
 
   const fetchGraph = async () => {
@@ -28,24 +28,18 @@ const GraphView = () => {
       const response = await graphAPI.getGraph();
       const data = response.data;
 
-      // Transform data for react-force-graph
       const nodes = data.nodes.map((node) => ({
         id: node.id,
         name: node.username,
         popularity: node.popularityScore || 0,
       }));
 
-      // Create links from friendships
       const links = [];
       data.nodes.forEach((node) => {
         if (node.Friends && node.Friends.length > 0) {
           node.Friends.forEach((friend) => {
-            // Avoid duplicate links (friendships are bidirectional)
             if (!links.find((l) => l.source === friend.id && l.target === node.id)) {
-              links.push({
-                source: node.id,
-                target: friend.id,
-              });
+              links.push({ source: node.id, target: friend.id });
             }
           });
         }
@@ -53,7 +47,7 @@ const GraphView = () => {
 
       setGraphData({ nodes, links });
     } catch (error) {
-      toast.error('Failed to fetch graph data');
+      toast.error("Failed to fetch graph data");
       console.error(error);
     } finally {
       setLoading(false);
@@ -65,62 +59,123 @@ const GraphView = () => {
   }, []);
 
   const handleNodeClick = useCallback((node) => {
-    toast.success(`User: ${node.name} (Popularity: ${node.popularity.toFixed(1)})`);
+    toast.success(`👤 ${node.name} (Popularity: ${node.popularity.toFixed(1)})`);
+    const distance = 100;
+    const distRatio = 1 + distance / Math.hypot(node.x, node.y, node.z);
+
+    fgRef.current.cameraPosition(
+      { x: node.x * distRatio, y: node.y * distRatio, z: node.z * distRatio },
+      node,
+      2000
+    );
   }, []);
 
   if (loading) {
     return (
-      <div className="container mx-auto px-4 py-8">
-        <div className="flex justify-center items-center h-64">
-          <div className="text-gray-600 text-lg">Loading graph...</div>
-        </div>
+      <div className="container mx-auto px-4 py-12 text-center text-gray-600">
+        <p className="text-lg font-medium animate-pulse">Loading network graph...</p>
       </div>
     );
   }
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-3xl font-bold text-gray-800">Network Graph</h1>
+    <div
+      className="container mx-auto px-4 py-10"
+      style={{
+        background: "linear-gradient(135deg, #f1f5f9, #e2e8f0)", // soft neutral background
+        borderRadius: "16px",
+        boxShadow: "0 8px 24px rgba(0,0,0,0.1)",
+      }}
+    >
+      {/* Header Section */}
+      <div className="flex justify-between items-center mb-8">
+        <h1 className="text-3xl font-extrabold text-slate-800 tracking-tight">
+          🌐 Social Network Graph
+        </h1>
         <button
           onClick={fetchGraph}
-          className="bg-blue-500 text-white px-6 py-2 rounded-md hover:bg-blue-600 transition-colors"
+          className="bg-gradient-to-r from-blue-500 to-cyan-500 text-white px-6 py-2.5 rounded-lg shadow-md hover:opacity-90 transition-all"
         >
           Refresh Graph
         </button>
       </div>
 
+      {/* Graph Section */}
       {graphData.nodes.length === 0 ? (
-        <div className="text-center py-12">
-          <p className="text-gray-500 text-lg">No graph data available</p>
+        <div className="text-center py-16 text-gray-500 italic">
+          No graph data available
         </div>
       ) : (
-        <div className="bg-white rounded-lg shadow-md p-4 overflow-hidden">
-          <div className="flex justify-center">
-            <ForceGraph2D
-              graphData={graphData}
-              nodeLabel={(node) => `${node.name}`}
-              nodeColor={(node) => {
-                // Color nodes based on popularity
-                const maxPopularity = Math.max(...graphData.nodes.map((n) => n.popularity), 1);
-                const intensity = node.popularity / maxPopularity;
-                return `rgba(59, 130, 246, ${0.5 + intensity * 0.5})`; // Blue gradient
-              }}
-              nodeVal={(node) => {
-                // Node size based on popularity
-                return 5 + (node.popularity || 0) * 2;
-              }}
-              linkColor={() => 'rgba(150, 150, 150, 0.5)'}
-              onNodeClick={handleNodeClick}
-              width={dimensions.width}
-              height={dimensions.height}
-              cooldownTicks={100}
-              onEngineStop={() => console.log('Graph layout stabilized')}
-            />
-          </div>
-          <div className="mt-4 text-center text-sm text-gray-600">
-            <p>Nodes: {graphData.nodes.length} | Links: {graphData.links.length}</p>
-            <p className="mt-2">Click on a node to see user details</p>
+        <div
+          className="rounded-xl shadow-inner p-4 transition-all"
+          style={{
+            background: "radial-gradient(circle at center, #ffffff 0%, #f1f5f9 100%)",
+            border: "1px solid #e2e8f0",
+          }}
+        >
+          <ForceGraph2D
+            ref={fgRef}
+            graphData={graphData}
+            width={dimensions.width}
+            height={dimensions.height}
+            backgroundColor="#f8fafc"
+            nodeLabel={(node) => `${node.name}`}
+            nodeCanvasObject={(node, ctx, globalScale) => {
+              if (!isFinite(node.x) || !isFinite(node.y)) return;
+
+              const label = node.name;
+              const fontSize = 12 / globalScale;
+              ctx.font = `${fontSize}px 'Poppins', sans-serif`;
+
+              const radius = 8 + (node.popularity || 0) * 2;
+
+              // Dynamic color based on popularity
+              const popularityColor =
+                node.popularity > 7
+                  ? "rgba(236, 72, 153, 0.9)" // pink
+                  : node.popularity > 3
+                  ? "rgba(59, 130, 246, 0.9)" // blue
+                  : "rgba(34, 197, 94, 0.9)"; // green
+
+              const gradient = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, radius * 1.8);
+              gradient.addColorStop(0, popularityColor);
+              gradient.addColorStop(0.6, "rgba(255,255,255,0.5)");
+              gradient.addColorStop(1, "rgba(255,255,255,0)");
+
+              ctx.beginPath();
+              ctx.arc(node.x, node.y, radius, 0, 2 * Math.PI);
+              ctx.fillStyle = gradient;
+              ctx.fill();
+
+              // Outline
+              ctx.lineWidth = 1;
+              ctx.strokeStyle = "rgba(148, 163, 184, 0.8)";
+              ctx.stroke();
+
+              // Label text
+              ctx.fillStyle = "#334155";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "top";
+              ctx.fillText(label, node.x, node.y + radius + 4);
+            }}
+            linkColor={() => "rgba(100, 116, 139, 0.2)"}
+            linkWidth={1.1}
+            linkDirectionalParticles={3}
+            linkDirectionalParticleSpeed={0.003}
+            linkDirectionalParticleWidth={1}
+            cooldownTicks={100}
+            onNodeClick={handleNodeClick}
+          />
+
+          {/* Stats Footer */}
+          <div className="mt-6 text-center text-sm text-slate-600">
+            <p>
+              <strong>{graphData.nodes.length}</strong> Nodes |{" "}
+              <strong>{graphData.links.length}</strong> Links
+            </p>
+            <p className="mt-1 text-slate-500 italic">
+              Click on a node to focus & view details
+            </p>
           </div>
         </div>
       )}
@@ -129,4 +184,3 @@ const GraphView = () => {
 };
 
 export default GraphView;
-
